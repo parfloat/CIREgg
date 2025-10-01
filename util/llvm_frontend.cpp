@@ -14,6 +14,17 @@
 using namespace llvm;
 using namespace std;
 
+std::string getValueNameOrDefault(const Value& val) {
+    if (val.hasName()) {
+        return val.getName().str();
+    } else {
+        std::string s;
+        llvm::raw_string_ostream os(s);
+        val.printAsOperand(os, false); // prints %0, %1, or the constant value
+        return os.str();
+    }
+}
+
 void addDataForCreatedNode(Instruction& instr, Graph& graph, Node* node) {
     if (instr.getType()->isHalfTy()) {
         node->setRoundingType(Node::RoundingType::FL16);
@@ -92,11 +103,12 @@ void parseInputsInLLVM(Graph& graph, Function& func) {
             }
         }
 
+        std::string argName = getValueNameOrDefault(arg);
         auto* new_variable = new VariableNode(rounding_type);
         graph.nodes.insert(new_variable);
-        graph.symbolTables[graph.currentScope]->insert(arg.getNameOrAsOperand().c_str(), new_variable);
-        graph.inputs[arg.getNameOrAsOperand().c_str()] = new FreeVariable(rounding_type);
-        graph.nodes.insert(graph.inputs[arg.getNameOrAsOperand().c_str()]);
+        graph.symbolTables[graph.currentScope]->insert(argName.c_str(), new_variable);
+        graph.inputs[argName.c_str()] = new FreeVariable(rounding_type);
+        graph.nodes.insert(graph.inputs[argName.c_str()]);
     }
 }
 
@@ -265,66 +277,53 @@ void parseExprsInLLVM(Graph& graph, Function& func) {
                 exit(1);
             case Instruction::Call: {
                 auto CI = dyn_cast<CallInst>(&I);
+
+                // Handle unary functions
                 if (CI->getCalledFunction()->arg_size() == 1) {
                     auto CalledFunctionName = CI->getCalledFunction()->getName().str();
                     auto op1 = getNodeFromLLVMValue(CI->getOperand(0), graph);
 
-                    if (CalledFunctionName == "sin" || CalledFunctionName == "sinf"
-                        || CI->getCalledFunction()->getIntrinsicID() == Intrinsic::sin) {
-                        addDataForCreatedNode(I, graph, &sin(*op1));
-                    } else if (CalledFunctionName == "cos" || CalledFunctionName == "cosf"
-                               || CI->getCalledFunction()->getIntrinsicID() == Intrinsic::cos) {
-                        addDataForCreatedNode(I, graph, &cos(*op1));
-                    } else if (CalledFunctionName == "tan" || CalledFunctionName == "tanf"
-                               || CI->getCalledFunction()->getIntrinsicID() == Intrinsic::tan) {
-                        addDataForCreatedNode(I, graph, &tan(*op1));
-                    } else if (CalledFunctionName == "sinh" || CalledFunctionName == "sinhf"
-                               || CI->getCalledFunction()->getIntrinsicID() == Intrinsic::sinh) {
-                        addDataForCreatedNode(I, graph, &sinh(*op1));
-                    } else if (CalledFunctionName == "cosh" || CalledFunctionName == "coshf"
-                               || CI->getCalledFunction()->getIntrinsicID() == Intrinsic::cosh) {
-                        addDataForCreatedNode(I, graph, &cosh(*op1));
-                    } else if (CalledFunctionName == "tanh" || CalledFunctionName == "tanhf"
-                               || CI->getCalledFunction()->getIntrinsicID() == Intrinsic::tanh) {
-                        addDataForCreatedNode(I, graph, &tanh(*op1));
-                    } else if (CalledFunctionName == "asin" || CalledFunctionName == "asinf"
-                               || CI->getCalledFunction()->getIntrinsicID() == Intrinsic::asin) {
-                        addDataForCreatedNode(I, graph, &asin(*op1));
-                    } else if (CalledFunctionName == "acos" || CalledFunctionName == "acosf"
-                               || CI->getCalledFunction()->getIntrinsicID() == Intrinsic::acos) {
-                        addDataForCreatedNode(I, graph, &acos(*op1));
-                    } else if (CalledFunctionName == "atan" || CalledFunctionName == "atanf"
-                               || CI->getCalledFunction()->getIntrinsicID() == Intrinsic::atan) {
-                        addDataForCreatedNode(I, graph, &atan(*op1));
-                    } else if (CalledFunctionName == "log" || CalledFunctionName == "logf"
-                               || CI->getCalledFunction()->getIntrinsicID() == Intrinsic::log) {
-                        addDataForCreatedNode(I, graph, &log(*op1));
-                    } else if (CalledFunctionName == "sqrt" || CalledFunctionName == "sqrtf"
-                               || CI->getCalledFunction()->getIntrinsicID() == Intrinsic::sqrt) {
-                        addDataForCreatedNode(I, graph, &sqrt(*op1));
-                    } else if (CalledFunctionName == "exp" || CalledFunctionName == "expf"
-                               || CI->getCalledFunction()->getIntrinsicID() == Intrinsic::exp) {
-                        addDataForCreatedNode(I, graph, &exp(*op1));
+                    static const std::unordered_map<std::string, Node&(*)(Node&)> MathFuncs = {
+                        {"sin",  &sin},  {"sinf",  &sin},
+                        {"cos",  &cos},  {"cosf",  &cos},
+                        {"tan",  &tan},  {"tanf",  &tan},
+                        {"sinh", &sinh}, {"sinhf", &sinh},
+                        {"cosh", &cosh}, {"coshf", &cosh},
+                        {"tanh", &tanh}, {"tanhf", &tanh},
+                        {"asin", &asin}, {"asinf", &asin},
+                        {"acos", &acos}, {"acosf", &acos},
+                        {"atan", &atan}, {"atanf", &atan},
+                        {"log",  &log},  {"logf",  &log},
+                        {"sqrt", &sqrt}, {"sqrtf", &sqrt},
+                        {"exp",  &exp},  {"expf",  &exp}
+                    };
+
+                    auto it = MathFuncs.find(CalledFunctionName);
+                    if (it != MathFuncs.end()) {
+                        addDataForCreatedNode(I, graph, &it->second(*op1));
                     } else {
-                        outs() << "Unhandled Function in Call Instruction:" << I << "\n";
+                        outs() << "Unhandled Function in Call Instruction:" << CalledFunctionName << "\n";
                         exit(1);
                     }
+
+                // Handle ternary functions like fma
                 } else if (CI->getCalledFunction()->arg_size() == 3) {
                     auto CalledFunctionName = CI->getCalledFunction()->getName().str();
-                    auto op1 = getNodeFromLLVMValue(I.getOperand(0), graph);
-                    auto op2 = getNodeFromLLVMValue(I.getOperand(1), graph);
-                    auto op3 = getNodeFromLLVMValue(I.getOperand(2), graph);
+                    auto op1 = getNodeFromLLVMValue(CI->getOperand(0), graph);
+                    auto op2 = getNodeFromLLVMValue(CI->getOperand(1), graph);
+                    auto op3 = getNodeFromLLVMValue(CI->getOperand(2), graph);
 
-                    if (CI->getCalledFunction()->getIntrinsicID() == Intrinsic::fma
-                        || CI->getCalledFunction()->getIntrinsicID() == Intrinsic::fmuladd) {
+                    if (CalledFunctionName == "llvm.fma.f32" || CalledFunctionName == "llvm.fma.f64" ||
+                        CalledFunctionName == "llvm.fmuladd.f32" || CalledFunctionName == "llvm.fmuladd.f64") {
                         addDataForCreatedNode(I, graph, &fma(*op1, *op2, *op3));
                     } else {
-                        outs() << "Unhandled Function in Call Instruction:" << I << "\n";
+                        outs() << "Unhandled Function in Call Instruction:" << CalledFunctionName << "\n";
                         exit(1);
                     }
+
                 } else {
                     outs() << "Function with " << CI->getCalledFunction()->arg_size()
-                           << " arguments in Call Instruction not handled:" << I << "\n";
+                        << " arguments in Call Instruction not handled:" << I << "\n";
                     exit(1);
                 }
 

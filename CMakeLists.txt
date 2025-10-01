@@ -14,7 +14,7 @@ FetchContent_MakeAvailable(json)
 add_subdirectory(lib)
 add_subdirectory(benchmarks)
 
-set(IBEX_INSTALL_DIR "/usr/local" CACHE PATH "Ibex installation directory")
+set(IBEX_INSTALL_DIR "" CACHE PATH "Ibex installation directory")
 
 include_directories(include
     ${IBEX_INSTALL_DIR}/include
@@ -31,7 +31,7 @@ if(ENABLE_LLVM_FRONTEND)
     # 1. LOAD LLVM CONFIGURATION
     #===============================================================================
     # Set this to a valid LLVM installation dir
-    set(LT_LLVM_INSTALL_DIR "" CACHE PATH "LLVM installation directory")
+    set(LT_LLVM_INSTALL_DIR "/usr/lib/llvm-16" CACHE PATH "LLVM installation directory")
     message(STATUS "LLVM installation directory: ${LT_LLVM_INSTALL_DIR}")
 
     # Add the location of LLVMConfig.cmake to CMake search paths (so that
@@ -84,10 +84,12 @@ if(ENABLE_LLVM_FRONTEND)
 
     add_llvm_executable(CIRE_LLVM src/CIRE_LLVM.cpp src/Cire.cpp src/Results.cpp)
     llvm_map_components_to_libnames(llvm_libs support core irreader transformutils)
+    
     target_link_libraries(CIRE_LLVM
             PUBLIC Graph ibex gmp z gaol soplex ultim gdtoa
             PRIVATE nlohmann_json::nlohmann_json llvm_util util ${llvm_libs})
 
+    target_compile_options(CIRE_LLVM PRIVATE -fexceptions)
     # Building VALIDATOR
     add_executable(VALIDATOR src/VALIDATOR.cpp)
     target_link_libraries(VALIDATOR
@@ -106,13 +108,13 @@ add_executable(lib_tester src/lib_tester.cpp)
 target_link_libraries(lib_tester
                         PUBLIC Graph ibex gmp z gaol soplex ultim gdtoa
                         PRIVATE nlohmann_json::nlohmann_json)
-
+target_compile_options(lib_tester PRIVATE -fexceptions)
 # Building CIRE
 add_executable(CIRE src/CIRE.cpp src/Cire.cpp src/Results.cpp)
 target_link_libraries(CIRE
                         PUBLIC Graph ibex gmp z gaol soplex ultim gdtoa
                         PRIVATE nlohmann_json::nlohmann_json)
-
+target_compile_options(CIRE PRIVATE -fexceptions)
 add_custom_target("benchmark"
                    COMMAND "cd scripts"
                    COMMAND "python3"

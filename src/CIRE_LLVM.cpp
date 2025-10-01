@@ -132,11 +132,9 @@ int main(int argc, char** argv) {
         // Iterate the function arguments
         for (auto& arg : F->args()) {
             if (arg.getType()->isFloatingPointTy()) {
-                llvmToCireNodeMap[&arg]
-                        = cire.graph->symbolTables[cire.graph->currentScope]->table[arg.getNameOrAsOperand().c_str()];
-                cireToLLVMNodeMap[cire.graph->symbolTables[cire.graph->currentScope]
-                                          ->table[arg.getNameOrAsOperand().c_str()]]
-                        = &arg;
+                std::string argName = getValueNameOrDefault(arg);
+                llvmToCireNodeMap[&arg] = cire.graph->symbolTables[cire.graph->currentScope]->table[argName];
+                cireToLLVMNodeMap[cire.graph->symbolTables[cire.graph->currentScope]->table[argName]] = &arg;
             }
         }
 
@@ -155,11 +153,9 @@ int main(int argc, char** argv) {
             // Iterate the function arguments
             for (auto& arg : srcFn.args()) {
                 if (arg.getType()->isFloatingPointTy()) {
-                    llvmToCireNodeMap[&arg] = cire.graph->symbolTables[cire.graph->currentScope]
-                                                      ->table[arg.getNameOrAsOperand().c_str()];
-                    cireToLLVMNodeMap[cire.graph->symbolTables[cire.graph->currentScope]
-                                              ->table[arg.getNameOrAsOperand().c_str()]]
-                            = &arg;
+                    std::string argName = getValueNameOrDefault(arg);
+                    llvmToCireNodeMap[&arg] = cire.graph->symbolTables[cire.graph->currentScope]->table[argName];
+                    cireToLLVMNodeMap[cire.graph->symbolTables[cire.graph->currentScope]->table[argName]] = &arg;
                 }
             }
 
